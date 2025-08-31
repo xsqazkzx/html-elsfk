@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>俄罗斯方块</title>
+    <style>
+        body {
+            background-color: #f0f0f0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            font-family: Arial, sans-serif;
+        }
+
+        #game-container {
+            display: flex;
+            gap: 20px;
+        }
+
+        #game-board {
+            border: 2px solid #333;
+            background-color: #fff;
+        }
+
+        #info-panel {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        #next-block {
+            border: 2px solid #333;
+            background-color: #fff;
+        }
+
+        .block {
+            width: 30px;
+            height: 30px;
+            border: 1px solid #ccc;
+        }
+
+        #score {
+            font-size: 24px;
+            font-weight: bold;
+        }
+
+        #game-over {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 48px;
+            font-weight: bold;
+            color: red;
+            display: none;
+        }
+
+        #pause-btn {
+            background-color: #4CAF50;
+            border: none;
+            color: white;
+            padding: 10px 20px;
+            text-align: center;
+            text-decoration: none;
+            display: inline-block;
+            font-size: 16px;
+            margin: 4px 2px;
+            cursor: pointer;
+            border-radius: 5px;
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <canvas id="game-board" width="300" height="600"></canvas>
+        <div id="info-panel">
+            <div id="score">Score: 0</div>
+            <canvas id="next-block" width="150" height="150"></canvas>
+            <div id="controls">
+                <p>Controls:</p>
+                <p>← → 移动</p>
+                <p>↑ 旋转</p>
+                <p>↓ 下落</p>
+                <p>Space 暂停/继续</p>
+            </div>
+            <button id="pause-btn">暂停</button>
+        </div>
+    </div>
+    <div id="game-over">Game Over!</div>
+
+    <script>
+        const canvas = document.getElementById('game-board');
+        const ctx = canvas.getContext('2d');
+        const nextCanvas = document.getElementById('next-block');
+        const nextCtx = nextCanvas.getContext('2d');
+        const scoreElement = document.getElementById('score');
+        const gameOverElement = document.getElementById('game-over');
+        const pauseBtn = document.getElementById('pause-btn');
+
+        const BLOCK_SIZE = 30;
+        const BOARD_WIDTH = 10;
+        const BOARD_HEIGHT = 20;
+        const COLORS = [
+            '#000000',
+            '#00f0f0',
+            '#f00000',
+            '#00f000',
+            '#f0f000',
+            '#0000f0',
+            '#f000f0',
+            '#f0f0f0'
+        ];
+
+        let board = Array(BOARD_HEIGHT).fill().map(() => Array(BOARD_WIDTH).fill(0));
+        let currentBlock = null;
+        let currentBlockX = 0;
+        let currentBlockY = 0;
+        let score = 0;
+        let gameLoop = null;
+        let isPaused = false;
+
+        const SHAPES = [
+            [[1, 1, 1, 1]],
+            [[1, 1], [1, 1]],
+            [[1, 1, 1], [0, 1, 0]],
+            [[1, 1, 1], [1, 0, 0]],
+            [[1, 1, 1], [0, 0, 1]],
+            [[1, 0, 0], [1, 1, 1]],
+            [[0, 0, 1], [1, 1, 1]]
+        ];
+
+        function createBlock() {
+            const shape = SHAPES[Math.floor(Math.random() * SHAPES.length)];
+            const color = COLORS[Math.floor(Math.random() * COLORS.length)];
+            return { shape, color };
+        }
+
+        function drawBlock(x, y, color) {
+            ctx.fillStyle = color;
+            ctx.fillRect(x * BLOCK_SIZE, y * BLOCK_SIZE, BLOCK_SIZE - 1, BLOCK_SIZE - 1);
+            ctx.strokeStyle = '#333';
+            ctx.strokeRect(x * BLOCK_SIZE, y * BLOCK_SIZE, BLOCK_SIZE - 1, BLOCK_SIZE - 1);
+        }
+
+        function drawBoard() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            for (let y = 0; y < BOARD_HEIGHT; y++) {
+                for (let x = 0; x < BOARD_WIDTH; x++) {
+                    if (board[y][x]) {
+                        drawBlock(x, y, board[y][x]);
+                    }
+                }
+            }
+            if (currentBlock) {
+                currentBlock.shape.forEach((row, y) => {
+                    row.forEach((value, x) => {
+                        if (value) {
+                            drawBlock(currentBlockX + x, currentBlockY + y, currentBlock.color);
+                        }
+                    });
+                });
+            }
+        }
+
+        function collision() {
+            return currentBlock.shape.some((row, y) => {
+                return row.some((value, x) => {
+                    if (!value) return false;
+                    const newX = currentBlockX + x;
+                    const newY = currentBlockY + y;
+                    return newX < 0 || newX >= BOARD_WIDTH || newY >= BOARD_HEIGHT || board[newY]?.[newX];
+                });
+            });
+        }
+
+        function rotate() {
+            const newShape = currentBlock.shape[0].map((_, i) =>
+                currentBlock.shape.map(row => row[i]).reverse()
+            );
+            const oldShape = currentBlock.shape;
+            currentBlock.shape = newShape;
+            if (collision()) {
+                currentBlock.shape = oldShape;
+            }
+            drawBoard();
+        }
+
+        function merge() {
+            currentBlock.shape.forEach((row, y) => {
+                row.forEach((value, x) => {
+                    if (value) {
+                        board[currentBlockY + y][currentBlockX + x] = currentBlock.color;
+                    }
+                });
+            });
+        }
+
+        function clearLines() {
+            let linesCleared = 0;
+            for (let y = BOARD_HEIGHT - 1; y >= 0; y--) {
+                if (board[y].every(value => value)) {
+                    board.splice(y, 1);
+                    board.unshift(Array(BOARD_WIDTH).fill(0));
+                    linesCleared++;
+                    y++;
+                }
+            }
+            if (linesCleared) {
+                score += linesCleared * 100;
+                scoreElement.textContent = `Score: ${score}`;
+            }
+        }
+
+        function gameOver() {
+            clearInterval(gameLoop);
+            gameOverElement.style.display = 'block';
+        }
+
+        function update() {
+            if (isPaused) return; // 如果暂停，不更新
+            currentBlockY++;
+            if (collision()) {
+                currentBlockY--;
+                merge();
+                clearLines();
+                currentBlock = createBlock();
+                currentBlockX = Math.floor(BOARD_WIDTH / 2) - Math.floor(currentBlock.shape[0].length / 2);
+                currentBlockY = 0;
+                if (collision()) {
+                    gameOver();
+                }
+            }
+            drawBoard();
+        }
+
+        document.addEventListener('keydown', event => {
+            switch (event.key) {
+                case 'ArrowLeft':
+                    currentBlockX--;
+                    if (collision()) {
+                        currentBlockX++;
+                    }
+                    break;
+                case 'ArrowRight':
+                    currentBlockX++;
+                    if (collision()) {
+                        currentBlockX--;
+                    }
+                    break;
+                case 'ArrowUp':
+                    rotate();
+                    break;
+                case 'ArrowDown':
+                    update();
+                    break;
+                case ' ':
+                    togglePause();
+                    break;
+            }
+            drawBoard();
+        });
+
+        function togglePause() {
+            isPaused = !isPaused;
+            pauseBtn.textContent = isPaused ? '继续' : '暂停';
+        }
+
+        function init() {
+            board = Array(BOARD_HEIGHT).fill().map(() => Array(BOARD_WIDTH).fill(0));
+            score = 0;
+            scoreElement.textContent = `Score: ${score}`;
+            gameOverElement.style.display = 'none';
+            currentBlock = createBlock();
+            currentBlockX = Math.floor(BOARD_WIDTH / 2) - Math.floor(currentBlock.shape[0].length / 2);
+            currentBlockY = 0;
+            isPaused = false;
+            pauseBtn.textContent = '暂停';
+            if (gameLoop) clearInterval(gameLoop);
+            gameLoop = setInterval(update, 1000);
+        }
+
+        // 暂停按钮点击事件
+        pauseBtn.addEventListener('click', togglePause);
+
+        init();
+    </script>
+</body>
+</html>
